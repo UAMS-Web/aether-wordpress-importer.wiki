@@ -80,6 +80,8 @@ An unattended run answers with `--unsupported-content` ([Command reference](Comm
 
 **Find-a-Doc posts import only from the network's root site.** The `location`, `provider`, `condition`, `treatment`, `expertise` and `clinical-resource` post types belong to the uamshealth.com root site. An export from any other site, whether a WXR file or the migration API, imports none of them: the run says so, and names each post it skipped, with its site, post type, post id and title, on screen and in the warning summary (`find_a_doc_posts_on_subsite`). The root is the site whose `base_blog_url` matches the export's `base_site_url`.
 
+**The page content of an area of expertise, a condition or a treatment goes into one row of the entry's page builder.** Block and classic content both convert. The row's heading is the entry's title, hidden on the page and read by screen readers, and headings inside the content move down a level. An empty body adds no row. ACF blocks in the content are not imported, and the run names them; it also reports content that converts to nothing. Conditions and treatments need `aether-clinical` v0.15.0 or later, which added their page builder field.
+
 ## What a run does, in order
 
 1.  Validates the export path.
@@ -102,6 +104,8 @@ When you answer **no** to importing more content types, the command finalizes: i
 
 **The building facilities** are the Find-a-Doc `building` terms, read from the migration API right after the parking facilities and written to the `facilities` collection on the same terms: matched by slug, then by title among the building entries, and created otherwise, as a `building_complex` entry when WordPress calls the building a complex and a `building` entry when not. A matched entry keeps its blueprint, so a Building Division stays one and keeps inheriting its building's parking. A building naming a parking term links to that term's entry and turns `parking_query` on; one naming "None / Building-Adjacent Parking" turns `parking_query` on and links to none. The "None" building term names no building and is skipped. The imported buildings take their place in the collection's tree under their WordPress parent, and each imported parking entry goes under the lowest building that every building naming it sits in or under, or at the root when they share none; every other entry keeps its place, and so does an existing one you chose not to overwrite. When the parking terms cannot be read, or the one a building names was not written, the building keeps the parking link it has. A subtype the entry's blueprint does not offer is not written, and the entry keeps the subtype it has. Besides what the parking import names, the run names each subtype the entry's blueprint does not offer, each parking term with no entry to link to, and each brand organization, which is not imported.
 
+**A facility's address** goes into the entry's `address` field, which needs the `uams-web/aether-campus` release that replaced the separate street address, city, state and ZIP fields. On a site with an earlier release the address is not written. Only the parts WordPress holds are written, with the state under `state_province_region`, as the Control Panel saves it. A parking entry on the Parking Division blueprint takes only the street line, because it inherits the city, state and ZIP from its facility. Overwriting an entry that still holds the four old fields removes them.
+
 The per-step scans, the streaming parser and the completion order are described in the [technical reference](https://github.com/UAMS-Web/aether-wordpress-importer/blob/main/docs/technical-reference.md).
 
 ## The bulk write mark, and scanning links afterwards
@@ -119,6 +123,20 @@ Once the import has finished, run these in the host application you imported int
 1.  `php artisan content:backfill-location-regions` queues a job for each location that has a map coordinate and no region. It does the same check the listener does, so it also catches a job the queue lost.
 2.  `php artisan queue:work --stop-when-empty` runs the queued jobs and exits. Skip it when `QUEUE_CONNECTION` is `sync`: each job then runs as soon as it is queued.
 3.  `php artisan content:backfill-location-regions --dry-run` lists the locations still without a region and queues nothing. Each one left has a coordinate that falls in no region, or a job that failed, which the application log records as `BackfillLocationRegion: failed to backfill region`.
+
+## Three values that name their organization
+
+Matching a location's or provider's organizations reads the entry's role, slug and title. Three WordPress values cannot be matched that way, so each names one `organizations` entry by its ID:
+
+| WordPress value | Entry ID |
+| --- | --- |
+| `service_line` `college-of-medicine` | `f26c8fc0-1674-5eb9-ba0c-818c78c6297b` |
+| `brand_organization` `dhs` | `ae6d806b-00b3-4d00-99e9-94659b6a3221` |
+| `brand_organization` `baptist-health` | `da29bc86-b61a-4d0b-8f29-7d74aca834df` |
+
+The `service_line` value applies to a location's service lines, a provider's service line and a clinical leadership title; the two brands apply to a location's third-party brand. Where the site has no entry with that ID, the value is matched as any other, and reported when nothing matches.
+
+**College of Medicine has the `college` role**, so the import links it but the Control Panel's service-line picker does not offer it. An editor who removes it cannot select it again there.
 
 ## A location's Press Ganey IDs
 
