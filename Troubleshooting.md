@@ -6,7 +6,11 @@ One entry per symptom, as you meet it: the message or behavior, its cause, and t
 *   [A large import runs out of memory or time](#a-large-import-runs-out-of-memory-or-time)
 *   [An import does not show in the Control Panel](#an-import-does-not-show-in-the-control-panel)
 *   [Imported content looks wrong after a warning](#imported-content-looks-wrong-after-a-warning)
+*   [A warning names an export part that could not be parsed](#a-warning-names-an-export-part-that-could-not-be-parsed)
 *   [An unattended run imports one type and exits non-zero](#an-unattended-run-imports-one-type-and-exits-non-zero)
+*   [A run lists locations that could not be written and exits non-zero](#a-run-lists-locations-that-could-not-be-written-and-exits-non-zero)
+*   [A site's news page is not designated](#a-sites-news-page-is-not-designated)
+*   [A reusable block is referenced but is not in the export](#a-reusable-block-is-referenced-but-is-not-in-the-export)
 *   [Fixed](#fixed)
 
 ## The command refuses the export file
@@ -57,6 +61,14 @@ Entries imported after a Classic, Row, Details or Freeform warning look differen
 
 **Fix:** review the entries named in the warnings and adjust them by hand, or rerun with `--unsupported-content=skip` to leave them out.
 
+## A warning names an export part that could not be parsed
+
+The end-of-run warnings list `content - unparseable_export_part` with the name of an export part and a reason, and links that point at content in that part are left as they were in WordPress.
+
+**Cause:** the part is not well-formed XML, so the link lookup could not read it. A part with one very large text node, such as a post body over 10 MB, is not the cause: the importer reads those.
+
+**Fix:** open the part named in the warning and correct the XML (the reason is libxml's message and usually names the line), or export that part again, then rerun the import.
+
 ## An unattended run imports one type and exits non-zero
 
 A run with no terminal imports the first supported content type, reports the rest as untouched, and exits non-zero.
@@ -65,6 +77,18 @@ A run with no terminal imports the first supported content type, reports the res
 
 **Fix:** pass `--content-type` with the type you want, once per type.
 
+A link to a type imported by a later run stays in the entry as its WordPress address, and the entry records it under `wordpress_unresolved_links`. The end of each later run resolves the ones its entries now answer, clears them from the record, and lists those still open, so the order of the runs does not lose a link.
+
+A Find-a-Doc block is handled the same way. A provider, location, area of expertise, region or location type it names before that content is imported is recorded under `wordpress_unresolved_references`. The end of each later run adds the ones it can now find to the block, in their WordPress order, and the summary lists those still open with the page and the WordPress id.
+
+## A run lists locations that could not be written and exits non-zero
+
+The run prints `N of M location items attempted could not be written:` followed by one line per location with its slug, WordPress post id and the reason.
+
+**Cause:** Statamic refused or could not verify the save of those locations. The other locations are imported, and a location that fails leaves the file it had before the run.
+
+**Fix:** correct the cause named for each location, then rerun the location import. A rerun with `Overwrite matching files` writes the locations that failed and rewrites the rest.
+
 ## A site's news page is not designated
 
 The run's output says `department_hub_page` was not set, or was left as it is.
@@ -72,6 +96,14 @@ The run's output says `department_hub_page` was not set, or was left as it is.
 **Cause:** the news page comes from the WordPress posts page, which only the migration API's options endpoint reports. A run that reads a WXR file, a run that imported no pages, a site with no posts page, and a posts page that did not import all leave it unset.
 
 **Fix:** set a posts page in WordPress (**Settings, Reading**), then import pages with `--source=api` ([Importing from the migration API](Importing-from-the-migration-API)). The message names the site and the reason, and a posts page that did not import, like any failure, is also in the warning summary.
+
+## A reusable block is referenced but is not in the export
+
+The run prints `Reusable block <id> is referenced but is not in the export, so it was not imported.`, and the warning summary lists the block under `missing_reusable_blocks` with its site.
+
+**Cause:** a page or another reusable block uses a WordPress reusable block (`wp_block`) whose post is not in the export, for example one that was deleted, or one from another site of the network. Each such block is reported once per run.
+
+**Fix:** where the block still exists, export it with the content that uses it and run the import again; otherwise edit the content that names it in WordPress.
 
 ## Fixed
 

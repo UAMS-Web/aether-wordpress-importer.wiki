@@ -14,22 +14,37 @@ What the importer reads from WordPress, where each kind of content lands in Stat
 
 Other post types in the export are reported but not imported.
 
+**A post with no slug gets one from its title.** WordPress leaves the slug empty on many drafts. For posts, locations, providers, areas of expertise, conditions, treatments and clinical resources, a title slug that another item in the export or the collection already holds gets the WordPress post ID appended, so a draft never takes a published item's address. A draft is imported unpublished.
+
 ## Default destinations
 
 The destinations in the table above are used when they exist. When a default destination is not available, the command asks for one.
 
+**Import pages and posts before the redirect rules that point at them.** A rule whose target is the full URL of an imported page or post is stored as a link to its entry, whether the run reads a file or the migration API. If the entry does not exist yet, the rule keeps the WordPress URL. Rerun the redirect rules after importing the content to replace it.
+
 ## Overwrite choices
 
-For each kind of data a content type carries, the command asks how an item that already exists is handled:
+The command asks how an item that already exists is handled, for each kind of data a content type carries. It asks about terms once per run, before it writes the first term or facility:
 
 | Data | Choices |
 | --- | --- |
 | Entries | Overwrite, skip, or create additional entries for matching ids |
+| Terms | Overwrite, skip, or create an additional term. The answer also covers the entries built from terms (post categories and tags, people groups, logo categories) and the [parking and building facilities](#what-a-run-does-in-order) |
 | Assets | Overwrite, skip, or create additional files (when uploads are enabled) |
 | Tables | The same choices, when TablePress content applies |
 | Redirects | Choices for matching source URLs in the redirect globals |
 
-**Overwriting an entry or a table updates the item that is already there.** It keeps its ID, so links to it still work, and it is never deleted first. Its content is replaced with what the import writes: a field changed or filled in by hand does not survive, even where WordPress has nothing for it. If the site refuses the save, or the save fails, the item stays as it was, and a refused save is listed in the run's summary as `overwrite_refused`.
+**Overwriting an entry or a table updates the item that is already there.** It keeps its ID, so links to it still work, and it is never deleted first. Its content is replaced with what the import writes: a field changed or filled in by hand does not survive, even where WordPress has nothing for it. If the site refuses the save, or the save fails, the item stays as it was, and a refused save is listed in the run's summary as `overwrite_refused`. A new entry or table the site refuses to save is not created: the run prints `Did not create entry`, leaves it out of the tree, and lists it in the summary as `save_refused`, with its collection, slug and ID.
+
+**Overwriting a location follows the same rule.** Its links to providers, areas of expertise, conditions, treatments and clinical resources are replaced with the ones its WordPress post holds, so a link WordPress removed is removed from both entries. So are its repeater rows, description sections, weekly hours and modified-hours sets, including holiday hours added in the Control Panel. It keeps its slug and its place in the tree when the post has none, and its title and WordPress URL when the post carries none. Press Ganey IDs set in the Control Panel are replaced too (see [A location's Press Ganey IDs](#a-locations-press-ganey-ids)).
+
+**Overwriting an asset replaces its file in place.** The asset keeps its path and ID, so every entry that uses it still does, and it is never deleted first. Its details are written again from the import: alt text, a caption or a focal point added by hand does not survive. Details the same run already wrote, for an image imported both as a featured image and in a post body, are kept. If the download fails, the file cannot be written, or a download meant for an image is not one, the asset stays as it was and the URL is listed with the run's failed assets.
+
+**Overwriting a term, an entry built from a term, or a facility** keeps the item, so its ID and every link to it still work, and replaces what it holds with what the import writes. Anything added or edited by hand in Statamic is lost: a description, an image, a facility's photo, a value WordPress leaves blank, or an unpublished state. The item keeps its slug, and an entry keeps its blueprint. A collection tree of entries built from terms is rebuilt from WordPress.
+
+**Skipping** leaves an existing one as it is, with its place in the tree. New ones are still created.
+
+**Creating an additional term** makes a second term beside an existing one. It does not apply to entries built from terms or to facilities, because the content that uses them finds them by slug and would never use the copy, so that answer leaves an existing one as it is.
 
 ## Collections, globals and taxonomies enabled for the site
 
@@ -40,6 +55,8 @@ The importer enables a collection, global set or taxonomy for the selected site 
 | `people_group` | `uamspeople` imports, or pages using `show-people` shortcodes |
 | `region` and `location_type` | Pages with Find-a-Doc blocks |
 | `logos_item_categories` | Pages with logo list blocks |
+
+**Some collections stay on the default site.** `people`, `facilities` and the lookups the importer only reads (`organizations`, `recognition_lists`, `patient_types`, `geographic_locations`, `lookup_options`) hold network-wide data, so they belong to the default site whatever site the run targets. The importer writes providers, people showcase and team showcase posts and the building and parking facilities there, looks entries up there, and never adds the run's site to these collections.
 
 ## Safeguards
 
@@ -68,13 +85,13 @@ An unattended run answers with `--unsupported-content` ([Command reference](Comm
 9.  Offers to import another content type from the same export.
 10. After the run, when it imported `location` entries, the region backfill is yours to run, not the command's: see [After a location import: derive the regions](#after-a-location-import-derive-the-regions).
 
-When you answer **no** to importing more content types, the command finalizes: it clears the Stache, runs deferred work (including navigation import where it applies), designates the site's news page, imports the parking and building facilities, optionally measures the change in codebase file size (`WORDPRESS_IMPORT_MEASURE_FILESIZE`), clears the relevant caches, runs Bard and YAML sanitization on the collection entries, shows the warnings it collected, and completes.
+When you answer **no** to importing more content types, the command finalizes: it clears the Stache, runs deferred work (including navigation import where it applies), designates the site's news page, optionally measures the change in codebase file size (`WORDPRESS_IMPORT_MEASURE_FILESIZE`), clears the relevant caches, runs Bard and YAML sanitization on the collection entries, shows the warnings it collected, and completes.
 
 **The news page** (`department_hub_page` in `uams_multisite_settings`) is the page WordPress uses as its posts page, read from the migration API's options endpoint. The run designates it only when it imported pages, and moves that page onto the `department_hub` blueprint where the `pages` collection has one. When the posts page changes, the page the site named before leaves that blueprint: nothing records the blueprint it had, so it goes back to the one the page importer would choose, `landing_page` for a page built from blocks and `basic_page` otherwise, and the run says so. Check that page in the Control Panel if an editor had given it another blueprint. A run that reads a WXR file cannot see the posts page, so it leaves the designation as it is and says so.
 
-**The parking facilities** are the Find-a-Doc `parking` terms, read from the migration API and written to `parking_facility` entries in the `facilities` collection. Every run that reads the migration API and finishes its import asks for them, whatever content types it imported, and writes them to the collection's first site; a site that does not serve the `parking` taxonomy is skipped without a message. A term updates the entry with the same slug, or failing that the one parking entry with the same title that no other term holds, and otherwise becomes a new entry. A value WordPress leaves blank does not overwrite the entry's own, and an entry no term names is left alone. The run prints how many entries it created, updated and left unchanged, and names, on screen and in the warning summary, each term it could not write, each region that matches no `regions` term, and each term carrying a photo, which is not imported. The "None / Building-Adjacent Parking" term names no facility and is skipped.
+**The parking facilities** are the Find-a-Doc `parking` terms, read from the migration API and written to `parking_facility` entries in the `facilities` collection. Every run that reads the migration API and finishes its import asks for them, whatever content types it imported, and writes them to the default site, whatever site the run targets; a site that does not serve the `parking` taxonomy is skipped without a message. A term updates the entry with the same slug, or failing that the one parking entry with the same title that no other term holds, and otherwise becomes a new entry. What happens to an existing entry is your answer about existing terms (see [Overwrite choices](#overwrite-choices)): overwriting replaces everything it holds, and the other answers leave it as it is. An entry no term names is left alone either way. The run prints how many entries it created, updated and left unchanged, and names, on screen and in the warning summary, each term it could not write, each region that matches no `regions` term, and each term carrying a photo, which is not imported. The "None / Building-Adjacent Parking" term names no facility and is skipped.
 
-**The building facilities** are the Find-a-Doc `building` terms, read from the migration API right after the parking facilities and written to the `facilities` collection on the same terms: matched by slug, then by title among the building entries, and created otherwise, as a `building_complex` entry when WordPress calls the building a complex and a `building` entry when not. A matched entry keeps its blueprint, so a Building Division stays one and keeps inheriting its building's parking. A building naming a parking term links to that term's entry and turns `parking_query` on; one naming "None / Building-Adjacent Parking" turns `parking_query` on and links to none. The "None" building term names no building and is skipped. The imported buildings take their place in the collection's tree under their WordPress parent, and each imported parking entry goes under the lowest building that every building naming it sits in or under, or at the root when they share none; every other entry keeps its place. Besides what the parking import names, the run names each subtype the entry's blueprint does not offer, each parking term with no entry to link to, and each brand organization, which is not imported.
+**The building facilities** are the Find-a-Doc `building` terms, read from the migration API right after the parking facilities and written to the `facilities` collection on the same terms: matched by slug, then by title among the building entries, and created otherwise, as a `building_complex` entry when WordPress calls the building a complex and a `building` entry when not. A matched entry keeps its blueprint, so a Building Division stays one and keeps inheriting its building's parking. A building naming a parking term links to that term's entry and turns `parking_query` on; one naming "None / Building-Adjacent Parking" turns `parking_query` on and links to none. The "None" building term names no building and is skipped. The imported buildings take their place in the collection's tree under their WordPress parent, and each imported parking entry goes under the lowest building that every building naming it sits in or under, or at the root when they share none; every other entry keeps its place, and so does an existing one you chose not to overwrite. When the parking terms cannot be read, or the one a building names was not written, the building keeps the parking link it has. A subtype the entry's blueprint does not offer is not written, and the entry keeps the subtype it has. Besides what the parking import names, the run names each subtype the entry's blueprint does not offer, each parking term with no entry to link to, and each brand organization, which is not imported.
 
 The per-step scans, the streaming parser and the completion order are described in the [technical reference](https://github.com/UAMS-Web/aether-wordpress-importer/blob/main/docs/technical-reference.md).
 
@@ -87,6 +104,12 @@ Once the import has finished, run these in the host application you imported int
 1.  `php artisan content:backfill-location-regions` queues a job for each location that has a map coordinate and no region. It does the same check the listener does, so it also catches a job the queue lost.
 2.  `php artisan queue:work --stop-when-empty` runs the queued jobs and exits. Skip it when `QUEUE_CONNECTION` is `sync`: each job then runs as soon as it is queued.
 3.  `php artisan content:backfill-location-regions --dry-run` lists the locations still without a region and queues nothing. Each one left has a coordinate that falls in no region, or a job that failed, which the application log records as `BackfillLocationRegion: failed to backfill region`.
+
+## A location's Press Ganey IDs
+
+A WordPress location's **Press Ganey Location ID(s)** (`location_press_ganey_ids`, a repeater of `location_press_ganey_id_item` values) import into the location entry's `press_ganey_id` list, one row per ID, in WordPress order and as written. This works the same for a WXR file and the migration API. A location with no ID writes nothing to the field.
+
+**Overwriting replaces the IDs on the entry.** When you overwrite a location, its `press_ganey_id` list becomes the IDs WordPress holds, and is cleared when WordPress holds none, as every other field is. IDs entered in the Control Panel do not survive: enter them in WordPress, or skip the location rather than overwrite it.
 
 ## Two types with their own flow
 

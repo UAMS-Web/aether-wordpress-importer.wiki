@@ -1,9 +1,10 @@
-The package registers one console command, `statamic:import:wordpress`, through `UAMSWeb\Aether\WordPressImporter\ServiceProvider`. The command class is `UAMSWeb\Aether\WordPressImporter\Console\Commands\ImportWordPress`.
+The package registers two console commands through `UAMSWeb\Aether\WordPressImporter\ServiceProvider`. `statamic:import:wordpress` runs an import, and this page describes it first; its class is `UAMSWeb\Aether\WordPressImporter\Console\Commands\ImportWordPress`. `statamic:import:backfill-wordpress-source` updates entries an earlier version imported; see [Backfilling the WordPress source](#backfilling-the-wordpress-source).
 
 ## Signature
 
 ```bash
-statamic:import:wordpress [<file>] [--source=wxr|api] [--site=<id>] [--modified-after=<when>]
+statamic:import:wordpress [<file>] [--source=wxr|api] [--site=<id>] [--statamic-site=<handle>]
+                          [--modified-after=<when>]
                           [--network=<url>] [--key-from-stdin]
                           [--unsupported-content=abort|skip|import] [--content-type=<type>]
                           [--minerva-generation=v1|v2] [--verify]
@@ -17,6 +18,7 @@ statamic:import:wordpress [<file>] [--source=wxr|api] [--site=<id>] [--modified-
 | --- | --- | --- |
 | `--source` | `wxr` | Where content comes from: `wxr` (a local export file) or `api` (the migration API). Form definitions are read only with `api`. |
 | `--site` | none | The network site id to read, with `--source=api`. A positive whole number; anything else refuses the run. |
+| `--statamic-site` | none | The Statamic site to import into, by handle, supplying without a prompt what the run would otherwise ask for. A handle that is not a configured site refuses the run before anything is written. Without it, an interactive run asks and a non-interactive one takes the default site. |
 | `--modified-after` | none | Read only posts modified after this timestamp, with `--source=api`. `YYYY-MM-DD`, `"YYYY-MM-DD HH:MM"` (GMT, seconds optional), or ISO 8601; anything else is refused by the API. |
 | `--network` | none | The network's WordPress address, with `--source=api`. An absolute `https://` URL, supplying without a prompt what the run would otherwise ask for. Required by `--key-from-stdin`. |
 | `--key-from-stdin` | off | Read the network's migration API key from the first line of standard input instead of asking for it, so an API-sourced run needs no terminal. Requires `--network`. |
@@ -26,6 +28,8 @@ statamic:import:wordpress [<file>] [--source=wxr|api] [--site=<id>] [--modified-
 | `--verify` | off | Run the whole import against a temporary copy of the content and assets, print the same counts, and leave the application's own directories unchanged. See [Previewing an import with verify](Previewing-an-import-with-verify). |
 
 **`--site` does not name a network**, only a site within one: a blog id is unique only inside its own network, so the same id means a different site on each. The network comes from `--network`, or from the address you paste at the prompt when that option is absent.
+
+**People and facilities always go to the default site.** Providers, people showcase posts and team showcase posts are written to the `people` collection, and building and parking facilities to `facilities`, on the default Statamic site, whatever site `--statamic-site` or the prompt names; a clinical item imported into another site links to its providers there, and a provider links to the locations, areas of expertise, conditions, treatments and clinical resources on the site the run targets. Every other content type goes to the site the run targets, and the run enables its collection for that site when it is not yet ([Content types and destinations](Content-types-and-destinations#collections-globals-and-taxonomies-enabled-for-the-site)).
 
 **Form definitions come only from the migration API.** On a `--source=api` run the Gravity Forms, Formidable Forms and Ninja Forms definitions are read from the site itself; there is no form export file to supply. A `--source=wxr` run still imports the pages that embed forms, imports no form definitions, and says so on screen and in the run's warning summary.
 
@@ -55,6 +59,10 @@ php artisan statamic:import:wordpress storage/app/imports/example-site --source=
 
 Prompts use **Laravel Prompts** where it is supported (macOS, Linux, WSL), with a fallback to Symfony Console questions elsewhere.
 
+## The pass that finishes links
+
+After the content types are imported, the command resolves the links and clinical resource relationships that waited for a target imported later. On a large run this can take many minutes. It prints a line every 100 entries and at the last one, for example `Deferred links: 100 of 4344 entries done.`, so a long pass is not mistaken for a hang.
+
 ## Configuration
 
 The host application can set `migration_api.per_page` (environment variable `UAMSWP_MIGRATION_API_PER_PAGE`, default 100, clamped by the API to 200). The other environment flags, such as `WORDPRESS_IMPORT_MEASURE_FILESIZE`, are listed under Configuration in the [technical reference](https://github.com/UAMS-Web/aether-wordpress-importer/blob/main/docs/technical-reference.md). The package has no configuration file to publish.
@@ -74,3 +82,27 @@ To clear Laravel's cache and truncate the log before a run:
     ```bat
     php artisan cache:clear && echo. > storage\logs\laravel.log && php artisan statamic:import:wordpress storage\app\imports\example-site.xml
     ```
+
+## Backfilling the WordPress source
+
+Every imported entry records the WordPress object it came from as `wordpress_source`: the site, the id, and whether it is a post or a term. Entries imported before that key existed hold only `wordpress_post_id`, and links to them are not found until they have the key. A redirect domain entry gets `wordpress_redirect_rule` instead: the id of the rule it came from, which marks it as imported. This command adds the key from the stored id and, for `wordpress_source`, the entry's original WordPress address:
+
+```bash
+php artisan statamic:import:backfill-wordpress-source \
+    --site-url=https://example.com \
+    --site-url=https://example.com/north \
+    --dry-run
+```
+
+| Option | What it does |
+| --- | --- |
+| `--site-url` | The address of a WordPress site the entries came from. Required, and repeated for each site. **Name every subdirectory site**: an entry of one that is left out is recorded as the parent site's. |
+| `--drop-post-id` | Also removes `wordpress_post_id` from an entry, after the new key is read back from the entry's file. |
+| `--dry-run` | Reports the same counts and writes nothing. |
+
+*   **Back up or commit the content first**, then run it once with `--dry-run`.
+*   A second run changes nothing, and an entry that already has the key is left as it is.
+*   Each imported entry that cannot be updated is listed with its collection, site and id, and the reason. An entry with no `wordpress_post_id` gets the key when it is imported again. The command exits non-zero only when an entry could not be written or an option is unusable.
+*   It covers entries only. Terms, and the building and parking facility entries, hold no `wordpress_post_id`; they get the key when they are imported again.
+
+**Do not use `--drop-post-id` while the site still reads `wordpress_post_id`.** A site that builds redirects for `?p=<id>` addresses from it loses those redirects. Imports no longer write the id.
