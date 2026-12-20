@@ -14,7 +14,7 @@ What the importer reads from WordPress, where each kind of content lands in Stat
 
 Other post types in the export are reported but not imported.
 
-**A post with no slug gets one from its title.** WordPress leaves the slug empty on many drafts. For posts, locations, providers, areas of expertise, conditions, treatments and clinical resources, a title slug that another item in the export or the collection already holds gets the WordPress post ID appended, so a draft never takes a published item's address. A draft is imported unpublished.
+**A post with no slug gets one from its title.** WordPress leaves the slug empty on many drafts. For posts, locations, providers, people, areas of expertise, conditions, treatments, clinical resources, knowledge base articles, logo list items and classified listings, a title slug that another item in the export or the collection already holds gets the WordPress post ID appended, so a draft never takes a published item's address. A draft is imported unpublished.
 
 ## Default destinations
 
@@ -42,7 +42,14 @@ The command asks how an item that already exists is handled, for each kind of da
 
 **Overwriting a term, an entry built from a term, or a facility** keeps the item, so its ID and every link to it still work, and replaces what it holds with what the import writes. Anything added or edited by hand in Statamic is lost: a description, an image, a facility's photo, a value WordPress leaves blank, or an unpublished state. The item keeps its slug, and an entry keeps its blueprint. A collection tree of entries built from terms is rebuilt from WordPress.
 
-**Skipping** leaves an existing one as it is, with its place in the tree. New ones are still created.
+**Skipping** leaves an existing one as it is. New ones are still created. A skipped page, area of expertise or location still moves in the tree when its WordPress parent changed.
+
+**A run that carries only some pages leaves the rest of the page tree alone.** A page the export does not hold keeps its address and its place among its siblings. This covers a WXR file with a few pages in it and a `--modified-after` run, and it is the same for areas of expertise and locations.
+
+*   A new page goes under its WordPress parent, including a parent an earlier run imported, after the pages already there. A page whose parent is not on the site goes to the top level.
+*   A page the run carries again moves when its WordPress parent changed, and otherwise keeps its place. When its WordPress parent is not on the site, or is now below it in the tree, it keeps the parent it has and the run's summary lists it as `saved_parent_kept`.
+*   The home page stays the home page unless the run carries the WordPress site's front page, which then takes its place.
+*   A run that carries every page in the tree rebuilds it in WordPress order.
 
 **Creating an additional term** makes a second term beside an existing one. It does not apply to entries built from terms or to facilities, because the content that uses them finds them by slug and would never use the copy, so that answer leaves an existing one as it is.
 
